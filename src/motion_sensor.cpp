@@ -8,7 +8,6 @@
 
 namespace {
 ESPectre s_sensor;         // ライブラリの使用例に合わせ 1 インスタンス
-MotionSensor *s_self;      // コールバック用(1 インスタンス運用)
 
 // 登録 AP リスト(secrets.h の WIFI_CREDENTIALS マクロ)。空 SSID 行は実行時にスキップ。
 struct WifiCredential {
@@ -20,8 +19,6 @@ constexpr size_t kWifiCredentialCount = sizeof(kWifiCredentials) / sizeof(kWifiC
 }  // namespace
 
 void MotionSensor::begin() {
-  s_self = this;
-
   WiFi.mode(WIFI_STA);
 
   // 登録 AP をスキャンして最も強いものに接続(起動時のみのブロック)。
@@ -76,7 +73,6 @@ void MotionSensor::begin() {
   }
 
   s_sensor.onReady(onReadyCb);
-  s_sensor.onMotion(onMotionCb);
   s_sensor.onFault(onFaultCb);
 
   // トラフィック生成モードの選択(env の build_flags で上書きできる):
@@ -108,16 +104,6 @@ void MotionSensor::loop() {
   last_loop_ms_ = now;
   s_sensor.loop();
 
-  // motion 状態(m==true)の間は最終検知時刻を更新し続ける。
-  // ESPectre は物理的な動きが止まっても motion 状態を数秒ホールドするため、
-  // エッジ時刻だけで計ると「画面の秒数」と「疑似イベントの10秒計測」がズレる。
-  // 状態ベースで更新すれば idle 計測は「motion 解除からの経過」に統一され、
-  // LCD 表示と push タイミングが一致する(解除+10秒で疑似leave)。
-  if (in_motion_) {
-    last_motion_ms_ = millis();
-    has_motion_ = true;
-  }
-
   const bool connected = (WiFi.status() == WL_CONNECTED);
   if (connected != wifi_connected_) {
     wifi_connected_ = connected;
@@ -131,11 +117,13 @@ void MotionSensor::loop() {
   }
 }
 
-unsigned long MotionSensor::msSinceLastMotion() const {
-  if (!has_motion_) {
-    return ULONG_MAX;
-  }
-  return millis() - last_motion_ms_;
+// Read a single coherent state after ESPectre has delivered all callbacks.
+bool MotionSensor::ready() const {
+  return wifi_connected_ && s_sensor.ready();
+}
+
+bool MotionSensor::motion() const {
+  return ready() && s_sensor.motion();
 }
 
 float MotionSensor::movement() const {
@@ -146,8 +134,7 @@ bool MotionSensor::calibrating() const {
   return s_sensor.runtime().snapshot().calibrating;
 }
 
-void MotionSensor::logStatus(unsigned long now) {
-  const unsigned long idle = msSinceLastMotion();
+void MotionSensor::logStatus(unsigned long now, unsigned long idle, unsigned long motion_count) {
   char idle_text[12] = "none";
   if (ready() && idle != ULONG_MAX) {
     snprintf(idle_text, sizeof(idle_text), "%lu", idle);
@@ -159,7 +146,7 @@ void MotionSensor::logStatus(unsigned long now) {
   }
   Serial.printf("[status] wifi=%s ready=%d %s idle_ms=%s count=%lu up_ms=%lu max_loop_ms=%lu\n",
                 wifi_connected_ ? "on" : "off", ready(), sensing, idle_text,
-                motion_count_, now, max_loop_ms_);
+                motion_count, now, max_loop_ms_);
   max_loop_ms_ = 0;
 
   const auto *diag = s_sensor.runtime().diagnostics_sample();
@@ -261,22 +248,8 @@ void MotionSensor::tryReconnect(unsigned long now) {
   }
 }
 
-void MotionSensor::onMotionCb(bool motion) {
-  if (motion) {
-    s_self->last_motion_ms_ = millis();
-    s_self->has_motion_ = true;
-    s_self->motion_count_++;
-    // 動作検知時刻を記録(Phase 1 ではシリアルログが一次記録)
-    // 注: main.cpp の [event] は疑似イベント状態機(遷移時)のログ。こちらは ESPectre の生の edge
-    Serial.printf("[motion] edge (%lu)\n", millis());
-  }
-  s_self->in_motion_ = motion;
-}
-
 void MotionSensor::onReadyCb(bool ready) {
-  s_self->ready_ = ready;
-  Serial.println(ready ? "[espectre] ready (キャリブレーション完了)"
-                       : "[espectre] waiting (Wi-Fi接続とキャリブレーション待ち)");
+  Serial.println(ready ? "[espectre] ready" : "[espectre] waiting for Wi-Fi, calibration, or CSI");
 }
 
 void MotionSensor::onFaultCb(const char *message) {

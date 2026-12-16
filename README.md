@@ -19,7 +19,7 @@ LINE Simple Beacon 形式の BLE Advertising(Phase 2)はフレーム生成部ま
 | `m5stack-sticks3` | **M5Stack StickS3** | 1.9" LCD(320×170) | WIFI_RAW | 🟡 ビルド・直書き起動確認済み。LCD/push は確認中
    (ボード定義なし→AtomS3 定義流用。`pio remote` 転送滞留のためホスト esptool 推奨) |
 
-- ビルド: `pio run -e <env>`(既定 = AtomS3)。ロジック・LINE push・しきい値(10/20/30秒)は全ボード同一実装(テスト 17/17)
+- ビルド: `pio run -e <env>`(既定 = AtomS3)。ロジック・LINE push・しきい値(10/20/30秒)は全ボード同一実装
 - トラフィックモードは env の build_flags で選択: `PHANTOM_TRAFFIC_DNS` / `PHANTOM_TRAFFIC_PING` / 既定 WIFI_RAW
   (ESPectre は **ESP32-C6 で WIFI_RAW をライブラリ側で拒否**するため、C6 は DNS で生成。occ≈0.9 を確認)
 
@@ -92,7 +92,7 @@ pio run                              # ビルド(既定 = atoms3)。初回はツ
 
 ### ネイティブテスト(ボード不要。コンテナ内で完結)
 ```bash
-pio test -e native                   # lib/phantom_events + lib/line_beacon_frame のテスト(17/17)
+pio test -e native                   # lib/phantom_events + lib/line_beacon_frame のテスト
 ```
 
 ビルド成果物は `.pio/build/<env>/`(ホストからも見える。Git管理外)。
@@ -249,10 +249,12 @@ AP のうち最も RSSI の強いものに切り替わる:
 - この4パターンのみ。**寝落下(30秒)以降は何も push しない**(カウントと表示は続き、色だけ変わる)
 - push 文言には秒数が自動で付く(secrets.h のしきい値から生成)
 - 表示も進動: LCD は 10秒〜暗青・30秒〜紫。LED は消灯(単色)/色変化(RGB)
-- **sensing が ready の間だけイベントを評価する**(ready 往復しても push が連発しない)
+- 起動後、最初の動きを観測するまでは静止通知を送らない。`ready=0` の間は計測を止め、復帰時に同じ段階を再通知しない。
+- 初回の `ready=1` や復帰時にすでに動きがあれば、表示だけを更新する。連続して検知可能な状態で静止から動きに変わったときだけ、`count` を増やして動きのイベントを出す。
+- 動きが再開すれば、次の静止期間も 10・20・30 秒の各段階を 1 回ずつ判定する。複数のしきい値を一度に越えたときは最後の段階だけを通知する。
 - `motion==true` の継続中は keep-alive とし、長時間の動作でも擬似 leave を出さない
-- 秒数計測の基準は **ESPectre の motion 状態が解除されてから**(LCD のカウントも同じ基準なので画面と push は一致)
-- 実装: `lib/phantom_events/`(純C++)+ main.cpp 統合、テスト: `test/test_events/`(17/17)
+- 秒数計測の基準は **ESPectre の motion 状態が解除されてから**(LCD とログの `idle_ms` は同じタイマーを使う)
+- 実装: `lib/phantom_events/`(純C++)+ main.cpp 統合、テスト: `test/test_events/`
 
 ## LINE push の通知内容(擬似イベント)
 

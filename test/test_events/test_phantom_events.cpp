@@ -123,6 +123,84 @@ void test_wrap_tolerant_elapsed() {
   TEST_ASSERT_EQUAL_MESSAGE(5u, s.msSinceLastMotion(near_wrap + 5u), "small elapsed after wrap");
 }
 
+void test_each_motion_cycle_rearms_all_quiet_stages() {
+  EventState s = makeDefault();
+  for (uint32_t cycle = 0; cycle < 2; ++cycle) {
+    const uint32_t t = cycle * (kSleepMs + 1);
+    const Event expected = cycle == 0 ? Event::Motion : Event::MotionResumed;
+    TEST_ASSERT_EQUAL(expected, s.update(true, t));
+    TEST_ASSERT_EQUAL(Event::PseudoLeave, s.update(false, t + kLeaveMs));
+    TEST_ASSERT_EQUAL(Event::PseudoLeaveContinued, s.update(false, t + kContinueMs));
+    TEST_ASSERT_EQUAL(Event::SleepSuspected, s.update(false, t + kSleepMs));
+  }
+  TEST_ASSERT_EQUAL(2u, s.motionCount());
+}
+
+void test_jump_to_continued_skips_earlier_leave() {
+  EventState s = makeDefault();
+  TEST_ASSERT_EQUAL(Event::Motion, s.update(true, 0));
+  TEST_ASSERT_EQUAL(Event::PseudoLeaveContinued, s.update(false, kContinueMs));
+  TEST_ASSERT_EQUAL(Event::None, s.update(false, kContinueMs + 1));
+  TEST_ASSERT_EQUAL(Event::MotionResumed, s.update(true, kContinueMs + 2));
+}
+
+void test_ready_without_motion_never_starts_idle_timer() {
+  EventState s = makeDefault();
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(false, true, 0));
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(true, false, 1));
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(true, false, kSleepMs + 1));
+  TEST_ASSERT_EQUAL(Phase::Quiet, s.phase());
+  TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, s.msSinceLastMotion(kSleepMs + 1));
+  TEST_ASSERT_EQUAL(Event::Motion, s.updateSensing(true, true, kSleepMs + 2));
+  TEST_ASSERT_EQUAL(1u, s.motionCount());
+}
+
+void test_motion_on_first_ready_or_recovery_is_a_snapshot() {
+  EventState s = makeDefault();
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(true, true, 0));
+  TEST_ASSERT_EQUAL(Phase::Motion, s.phase());
+  TEST_ASSERT_EQUAL(0u, s.motionCount());
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(true, false, 1));
+  TEST_ASSERT_EQUAL(Event::Motion, s.updateSensing(true, true, 2));
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(false, false, 3));
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(true, true, kSleepMs));
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(true, true, kSleepMs + 1));
+  TEST_ASSERT_EQUAL(Phase::Motion, s.phase());
+  TEST_ASSERT_EQUAL(1u, s.motionCount());
+  TEST_ASSERT_EQUAL(Event::PseudoLeave, s.updateSensing(true, false, kSleepMs + 1 + kLeaveMs));
+}
+
+void test_motion_ending_during_gap_starts_idle_on_recovery() {
+  EventState s = makeDefault();
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(true, true, 0));
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(false, false, 1));
+  TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, s.msSinceLastMotion(kSleepMs));
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(true, false, kSleepMs));
+  TEST_ASSERT_EQUAL(Phase::Quiet, s.phase());
+  TEST_ASSERT_EQUAL(0u, s.msSinceLastMotion(kSleepMs));
+  TEST_ASSERT_EQUAL(Event::PseudoLeave, s.updateSensing(true, false, kSleepMs + kLeaveMs));
+}
+
+void test_idle_pauses_across_gaps_and_preserves_sent_stages() {
+  EventState s = makeDefault();
+  const uint32_t start = UINT32_MAX - kLeaveMs - 5;
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(true, true, start));
+  TEST_ASSERT_EQUAL(Event::PseudoLeave, s.updateSensing(true, false, start + kLeaveMs));
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(false, false, start + kLeaveMs + 1));
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(false, true, 0));
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(true, false, kLeaveMs));
+  TEST_ASSERT_EQUAL(kLeaveMs, s.msSinceLastMotion(kLeaveMs));
+  TEST_ASSERT_EQUAL(Phase::Leave, s.phase());
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(true, false, kContinueMs - 1));
+  TEST_ASSERT_EQUAL(Event::PseudoLeaveContinued, s.updateSensing(true, false, kContinueMs));
+  TEST_ASSERT_EQUAL(Event::SleepSuspected, s.updateSensing(true, false, kSleepMs));
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(false, false, kSleepMs + 1));
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(true, false, 2 * kSleepMs));
+  TEST_ASSERT_EQUAL(Phase::Sleep, s.phase());
+  TEST_ASSERT_EQUAL(Event::None, s.updateSensing(true, false, 3 * kSleepMs));
+  TEST_ASSERT_EQUAL(Event::MotionResumed, s.updateSensing(true, true, 3 * kSleepMs + 1));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_startup_quiet_then_first_motion);
@@ -135,5 +213,11 @@ int main() {
   RUN_TEST(test_below_threshold_no_events);
   RUN_TEST(test_reset_starts_quiet_clock_and_clears_flags);
   RUN_TEST(test_wrap_tolerant_elapsed);
+  RUN_TEST(test_each_motion_cycle_rearms_all_quiet_stages);
+  RUN_TEST(test_jump_to_continued_skips_earlier_leave);
+  RUN_TEST(test_ready_without_motion_never_starts_idle_timer);
+  RUN_TEST(test_motion_on_first_ready_or_recovery_is_a_snapshot);
+  RUN_TEST(test_motion_ending_during_gap_starts_idle_on_recovery);
+  RUN_TEST(test_idle_pauses_across_gaps_and_preserves_sent_stages);
   return UNITY_END();
 }
