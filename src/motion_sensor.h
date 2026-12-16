@@ -16,7 +16,7 @@ class MotionSensor {
   bool motion() const;
   float movement() const;
   bool calibrating() const;
-  void logStatus(unsigned long now, unsigned long idle, unsigned long motion_count);
+  void logStatus(unsigned long now, uint32_t idle, unsigned long motion_count);
 
  private:
   static void onReadyCb(bool ready);

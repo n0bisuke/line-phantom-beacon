@@ -134,10 +134,10 @@ bool MotionSensor::calibrating() const {
   return s_sensor.runtime().snapshot().calibrating;
 }
 
-void MotionSensor::logStatus(unsigned long now, unsigned long idle, unsigned long motion_count) {
+void MotionSensor::logStatus(unsigned long now, uint32_t idle, unsigned long motion_count) {
   char idle_text[12] = "none";
-  if (ready() && idle != ULONG_MAX) {
-    snprintf(idle_text, sizeof(idle_text), "%lu", idle);
+  if (ready() && idle != UINT32_MAX) {
+    snprintf(idle_text, sizeof(idle_text), "%lu", static_cast<unsigned long>(idle));
   }
   char sensing[80] = "motion=n/a movement=n/a threshold=n/a";
   if (ready()) {
@@ -224,8 +224,7 @@ void MotionSensor::tryReconnect(unsigned long now) {
         recovery_ = WifiRecovery::Idle;
         return;
       }
-      Serial.print("[wifi] switch AP: ");
-      Serial.println(best_ssid);
+      Serial.println("[wifi] switching to a registered AP");
       WiFi.begin(best_ssid, best_pass);
       recovery_ = WifiRecovery::Connecting;
       recovery_started_ms_ = now;

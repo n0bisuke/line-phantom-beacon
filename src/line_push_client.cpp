@@ -37,19 +37,6 @@ String makeText(const char *type) {
   return String("\xE2\x9D\x93 unknown event: ") + type;
 }
 
-// 同一 type の再送抑制(minIntervalByType: 動き系は短め、静止系は長め)
-struct LastSent {
-  const char *type;
-  unsigned long min_interval_ms;
-  unsigned long last_ms;
-};
-LastSent s_last[] = {
-    {"motion", kLineMotionIntervalMs, 0},
-    {"pseudo_leave", kLineQuietIntervalMs, 0},
-    {"pseudo_leave_continued", kLineQuietIntervalMs, 0},
-    {"sleep_suspected", kLineQuietIntervalMs, 0},
-};
-
 String makeBody(const String &text) {
   String body = "{\"to\":\"";
   body += LINE_USER_ID;
@@ -62,33 +49,19 @@ String makeBody(const String &text) {
 }
 }  // namespace
 
-void LinePushClient::begin() {
+bool LinePushClient::begin() {
   if (strlen(LINE_CHANNEL_TOKEN) == 0 || strlen(LINE_USER_ID) == 0) {
     Serial.println("[line] disabled (secrets.h に LINE_CHANNEL_TOKEN/USER_ID がない:LINE push を行わない)");
-    return;
+    return false;
   }
   Serial.println("[line] direct push (api.line.me, サーバーレス構成)");
+  return true;
 }
 
-bool LinePushClient::push(const char *type, unsigned long now) {
+bool LinePushClient::push(const char *type) {
   if (strlen(LINE_CHANNEL_TOKEN) == 0 || strlen(LINE_USER_ID) == 0) {
     return false;  // LINE 無効運用。テレメトリは別経路で送られる
   }
-  if (strcmp(type, "motion_resumed") == 0) {
-    type = "motion";  // 再開も「動き検知」と同じ通知
-  }
-
-  for (LastSent &entry : s_last) {
-    if (strcmp(entry.type, type) == 0) {
-      if (entry.last_ms != 0 && now - entry.last_ms < entry.min_interval_ms) {
-        Serial.printf("[line] suppressed %s (min interval)\n", type);
-        return true;  // イベントとしては処理済み扱い
-      }
-      entry.last_ms = now;
-      break;
-    }
-  }
-
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("[line] skipped (Wi-Fi 未接続)");
     return false;

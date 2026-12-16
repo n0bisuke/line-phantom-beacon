@@ -1,13 +1,15 @@
 # line-phantom-beacon
 
-M5Stack / Seeed XIAO 系の ESP32 ボード 4〜5種に対応した、Wi-Fi CSI による人の動き検知(ESPectre)プロジェクト。
-疑似イベント(動き検知 / 10秒・20秒・30秒無動作の3段階)を **LINE Messaging API べ直接 push(サーバーレス)** し、
-オプションで **Grafana Cloud べの時系列テレメトリも送れる**。
+M5Stack / Seeed XIAO 系の ESP32 ボード向けに 6 つのビルド環境を用意した、Wi-Fi CSI による動き検知(ESPectre)プロジェクト。
+疑似イベント(動き検知 / 10秒・20秒・30秒無動作の3段階)を **LINE Messaging API へ直接 push(サーバーレス)** し、
+オプションで **Grafana Cloud に時系列データも送れる**。
 LINE Simple Beacon 形式の BLE Advertising(Phase 2)はフレーム生成部まで実装済み。
 
 ⚠️ 本プロジェクトが生成する `pseudo_leave` / `sleep_suspected` は**完全に独自の疑似イベント**であり、LINE公式の `leave` イベントや LINEプラットフォームを偽装するものではありません。また、CSIによる動き検知は個人を識別せず「動きがない=退室」「動きがない=睡眠」も一切断定できません。
 
-## 対応ボード(全 4 ボードで実機検証 or 動作確認済み)
+## 対応ボード
+
+表の動作状況は ESPectre 3.2.0 での記録。3.2.3 でのビルドと実機検証は[検証ログ](logs/2026-12-19-development-log.md)を参照。
 
 | env | ボード | LCD/LED | CSI トラフィック | 状態 |
 |---|---|---|---|---|
@@ -56,17 +58,23 @@ LINE Simple Beacon 形式の BLE Advertising(Phase 2)はフレーム生成部ま
 - ESP32 が ESPectre の動き検知履歴から擬似イベントを生成し、**LINE Messaging API へ直接 HTTPS push する(サーバーレス構成)**
 - チャネルアクセストークンは `include/secrets.h`(gitignore済み)**に置き、Git にはコミットしない**。漏れたら LINE Developers コンソールでローテーション
 - 同一イベント種別の再送抑制を ESP32 側で行う(LINE 無料メッセージ枠の保護)
-- テレメトリ: 同じ secrets.h べの 3 行設定で Grafana Cloud の Loki ぼ直接 HTTPS push(未設定なら完全無効)
+- LINE と Grafana Cloud は別々に有効化できる。両方とも無効なら、送信用のタスクやキューは作らない。
 
 ### モニタリング: Grafana Cloud へのテレメトリ送信(オプション)
 
-LINE push に加えて、イベント・在室フラグ(presence)・5分ごとの状態(status)を **Grafana Cloud(無料
-枠: ユーザー3人/ログ50GB月/保持10日)の Loki** に送り、**ダッシュボードで「部屋に人がいるか」が
-時系列で見られる**。LINE の 429(月200通)に達してもテレメトリには全事件が記録される。
-**有効化は secrets.h への `TELEMETRY_TOKEN` 設定だけ**で、`TELEMETRY_URL` / `TELEMETRY_LOKI_USER`
-(それぞれスタック固有)も合わせて設定すれば送出される。ラベルは `job=line-phantom-beacon`、
-`device=<端末ラベル>`、`kind=event/presence/status`。TLS 検証は `src/telemetry_root_ca.h`
-(DigiCert Global Root G2 系・leaf は回転するため含めない)。
+`include/secrets.h` の `TELEMETRY_URL`、`TELEMETRY_LOKI_USER`、`TELEMETRY_TOKEN` をすべて設定すると、
+Grafana Cloud Loki にイベントと在室フラグ、5 分ごとに状態を送信する。在室フラグは動きからの推定値。
+ラベルは `job=line-phantom-beacon`、`device=<端末ラベル>`、`kind=event/presence/status`。
+TLS 証明書の検証には `src/telemetry_root_ca.h` を使う。
+
+### 送信が遅いときの動作
+
+- HTTPS 通信は専用の FreeRTOS タスク 1 個で行う。センサーは送信完了を待たずに次の CSI を処理する。
+- 送信キューは最大 8 件。古い順に処理し、満杯なら新しい通知を破棄して `[notify] queue full` を出す。Wi-Fi 切断中は送信しない。再起動後の再送はない。
+- LINE の送信間隔を待つ間は、キューとは別に最新の状態変化を 1 件だけ保留する。その間も Loki への記録は続ける。
+- Loki にはイベント発生時刻を記録する。時刻同期前は Loki への記録を見送り、LINE は通常どおり処理する。LINE の送信間隔制限や HTTP 429 は Loki には適用されない。
+- `[notify] ... allocation failed` の場合はメモリ不足で送信を停止する。検知、画面表示、シリアルログは継続する。キューと送信タスクのスタック(8 KiB)の設定は `src/config.h` を参照。
+- 送信を有効にする前後で `max_loop_ms` と `drops_total` の増分を比較する。`[notify] queue full` は通知の破棄、`[csi]` の `drop_pps` は CSI フレームの破棄を表す。
 
 ## 必要なハードウェア
 
@@ -92,7 +100,7 @@ pio run                              # ビルド(既定 = atoms3)。初回はツ
 
 ### ネイティブテスト(ボード不要。コンテナ内で完結)
 ```bash
-pio test -e native                   # lib/phantom_events + lib/line_beacon_frame のテスト
+pio test -e native                   # イベント判定、通知スケジュール、ビーコンフレームのテスト
 ```
 
 ビルド成果物は `.pio/build/<env>/`(ホストからも見える。Git管理外)。
@@ -198,7 +206,7 @@ AP のうち最も RSSI の強いものに切り替わる:
 ### シリアルログの見方
 
 ```
-[event] motion (26208)
+[event] motion (26208 ms)
 [line] pushed motion
 [status] wifi=on ready=1 motion=0 movement=0.034 threshold=1.000 idle_ms=1200 count=1 up_ms=27491 max_loop_ms=6
 [csi] gen_pps=100 callback_pps=101 accepted_pps=100 admitted_pps=100 occ=1.00 drop_pps=0 drops_total=0 rssi_dbm=-55 channel=6
@@ -246,9 +254,9 @@ AP のうち最も RSSI の強いものに切り替わる:
 | 20秒無動作 | 引き続き 20 秒(`PSEUDO_CONTINUED_MS`)検知なし | 🚪「継続して動きがありません(○秒...)」 |
 | 30秒無動作 | 引き続き 30 秒(`SLEEP_SUSPECTED_MS`)検知なし | 😴「寝落ちの可能性(○秒...)」 |
 
-- この4パターンのみ。**寝落下(30秒)以降は何も push しない**(カウントと表示は続き、色だけ変わる)
+- この4パターンのみ。**寝落ち(30秒)以降は何も push しない**(カウントと表示は続き、色だけ変わる)
 - push 文言には秒数が自動で付く(secrets.h のしきい値から生成)
-- 表示も進動: LCD は 10秒〜暗青・30秒〜紫。LED は消灯(単色)/色変化(RGB)
+- 表示も連動: LCD は 10秒〜暗青・30秒〜紫。LED は消灯(単色)/色変化(RGB)
 - 起動後、最初の動きを観測するまでは静止通知を送らない。`ready=0` の間は計測を止め、復帰時に同じ段階を再通知しない。
 - 初回の `ready=1` や復帰時にすでに動きがあれば、表示だけを更新する。連続して検知可能な状態で静止から動きに変わったときだけ、`count` を増やして動きのイベントを出す。
 - 動きが再開すれば、次の静止期間も 10・20・30 秒の各段階を 1 回ずつ判定する。複数のしきい値を一度に越えたときは最後の段階だけを通知する。
@@ -265,11 +273,22 @@ AP のうち最も RSSI の強いものに切り替わる:
 | `pseudo_leave_continued` | 🚪 継続して動きがありません(20秒無動作・擬似)(<端末ラベル>) |
 | `sleep_suspected` | 😴 寝落下の可能性(30秒無動作・擬似)(<端末ラベル>) |
 
-同一 type は最小間隔(動き系10秒/静止系30秒・`config.h`)内で抑止する(無料プランの push 上限保護)。
+LINE の送信間隔は同じ種類ごとに、動きは 10 秒、静止の各段階はそれぞれ 30 秒以上空ける(`src/config.h`)。間隔は送信を試みた時刻から測る。
+たとえば「動きがなくなりました」の直後に動きが戻り、前回の「動きを検知しました」の送信から 10 秒経っていなければ、残り時間が過ぎてから動きの再開を知らせる。
+待っている間に別の状態変化があれば、古い通知を取り消す。`[line] deferred` は送信待ち、`[line] suppressed` は直前に送信できた状態と同じため通知を省いたことを示す。送信に失敗した通知の自動再送は行わない。
 
 これらは**完全に独自の疑似イベント**であり、LINE公式の `leave` イベントを偽装するものではない。
 
-## 実機検証結果(2026-11-12 → 11-18)
+## 実機検証結果
+
+2026-12-19 に ESPectre 3.2.3 と LCD なしの ESP32-S3 DevKit(検証用の一時設定)で確認した。
+
+- LINE の送信間隔の修正前に、動きの検知と静止後 10・20・30 秒のイベント発生を 2 サイクル確認した。
+- 修正後は、動きと通信応答を模擬し、実機の送信キューとタスクで再開通知の遅延送信と古い静止通知の取り消しを確認した。通常版では LINE と Loki を無効にし、10 秒未満で動きが戻ったときに静止イベントが出ず、その後の静止で 10・20・30 秒のイベントが順に発生することを確認した。
+
+実際の LINE・Loki への送信と LCD 表示はこの DevKit では未検証。[検証条件と結果](logs/2026-12-19-development-log.md)
+
+以下の 4 機種は ESPectre 3.2.0 で検証した(2026-11-12〜11-18)。
 
 | ボード | Wi-Fi | CSI | 動き検知→push | 表示 |
 |---|---|---|---|---|
