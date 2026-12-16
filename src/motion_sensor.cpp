@@ -81,7 +81,7 @@ void MotionSensor::begin() {
 
   // トラフィック生成モードの選択(env の build_flags で上書きできる):
   // - 既定: WIFI_RAW(Null Data + ACK。ICMP を弾くテザリングでも動く。ESP32-S3/C3 で検証済み)
-  // - PHANTOM_TRAFFIC_DNS: DNS クエリ生成(ESP32-C6 は ESPectre 3.2.0 が WIFI_RAW を
+  // - PHANTOM_TRAFFIC_DNS: DNS クエリ生成(ESP32-C6 は ESPectre が WIFI_RAW を
   //   ライブラリ側で拒否するため、C6 では DNS を使う。ICMP を弾く AP でも生きる)
   // - PHANTOM_TRAFFIC_PING: 既定の PING(ICMP 通す AP 向け)
 #if defined(PHANTOM_TRAFFIC_DNS)

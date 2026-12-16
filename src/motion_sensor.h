@@ -1,5 +1,5 @@
 // Wi-Fi 接続 + ESPectre (Wi-Fi CSI 動作検知) のラッパ。
-// ESPectre 公式サンプル (espectre-arduino examples/MotionDetection, v3.2.0) を母体に
+// ESPectre 公式サンプル (espectre-arduino examples/MotionDetection) を母体に
 // millis() ベースの再接続・ステータス記録を加えたもの。
 #pragma once
 

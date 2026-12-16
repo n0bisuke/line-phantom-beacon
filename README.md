@@ -21,7 +21,7 @@ LINE Simple Beacon 形式の BLE Advertising(Phase 2)はフレーム生成部ま
 
 - ビルド: `pio run -e <env>`(既定 = AtomS3)。ロジック・LINE push・しきい値(10/20/30秒)は全ボード同一実装(テスト 17/17)
 - トラフィックモードは env の build_flags で選択: `PHANTOM_TRAFFIC_DNS` / `PHANTOM_TRAFFIC_PING` / 既定 WIFI_RAW
-  (ESPectre 3.2.0 は **ESP32-C6 で WIFI_RAW をライブラリ側で拒否**するため、C6 は DNS で生成。occ≈0.9 を確認)
+  (ESPectre は **ESP32-C6 で WIFI_RAW をライブラリ側で拒否**するため、C6 は DNS で生成。occ≈0.9 を確認)
 
 ## 書き込みの要点(4MB ボードの初回に注意)
 
@@ -153,7 +153,7 @@ AP のうち最も RSSI の強いものに切り替わる:
 - 設置場所を変えたら再起動して再キャリブレーション(1台=1エリア)
 - Wi-Fi power save は ESPectre が自動でオフにする
 - **CSI トラフィック生成**: 既定は **WIFI_RAW**(Null Data + ACK。ICMP を通さない iPhone テザリングでも
-  CSI が取れる)。**ESP32-C6 のみ DNS**(ESPectre 3.2.0 が C6 への WIFI_RAW を拒否するため)。
+  CSI が取れる)。**ESP32-C6 のみ DNS**(ESPectre が C6 への WIFI_RAW を拒否するため)。
   `PHANTOM_TRAFFIC_PING`(ICMP 通す AP 向け)/`PHANTOM_TRAFFIC_DNS` を build_flags で選択可能
 
 ## LCD 表示仕様(AtomS3 128x64)
@@ -281,8 +281,8 @@ AP のうち最も RSSI の強いものに切り替わる:
 
 - CSI は2.4GHz 802.11n でのみ取得可能(5GHz AP 環境では動作しない)
 - ESPectre の動き検知は1台=1エリア。複数部屋には複数台が要る
-- ESPectre ライブラリは GPLv3 か商用ライセンスのデュアルライセンス(`francescopace/ESPectre` 3.2.0)
-- ESP32-C6 は ESPectre 3.2.0 で WIFI_RAW 不可(DNS トラフィックで回避済み)
+- ESPectre ライブラリは GPLv3 か商用ライセンスのデュアルライセンス(`francescopace/ESPectre` 3.2.3)
+- ESP32-C6 は ESPectre で WIFI_RAW 不可(DNS トラフィックで回避済み)
 - Wi-Fi CSI + BLE Advertising の無線共存は未検証(Phase 3 で最優先確認)
 
 ## Volume
