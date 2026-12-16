@@ -100,6 +100,12 @@ void MotionSensor::begin() {
 }
 
 void MotionSensor::loop() {
+  const unsigned long now = millis();
+  const unsigned long gap = now - last_loop_ms_;
+  if (last_loop_ms_ != 0 && gap > max_loop_ms_) {
+    max_loop_ms_ = gap;
+  }
+  last_loop_ms_ = now;
   s_sensor.loop();
 
   // motion 状態(m==true)の間は最終検知時刻を更新し続ける。
@@ -132,26 +138,51 @@ unsigned long MotionSensor::msSinceLastMotion() const {
   return millis() - last_motion_ms_;
 }
 
+float MotionSensor::movement() const {
+  return s_sensor.movement();
+}
+
+bool MotionSensor::calibrating() const {
+  return s_sensor.runtime().snapshot().calibrating;
+}
+
 void MotionSensor::logStatus(unsigned long now) {
   const unsigned long idle = msSinceLastMotion();
-  Serial.printf("[status] wifi=%s ready=%d motion=%d movement=%.1f idle_ms=%s count=%lu up_ms=%lu\n",
-                wifi_connected_ ? "on" : "off",
-                ready_ ? 1 : 0,
-                in_motion_ ? 1 : 0,
-                movement_,
-                idle == ULONG_MAX ? "none" : String((unsigned long)idle).c_str(),
-                motion_count_,
-                now);
-  // CSI パイプラインの診断(1秒あたりのレート)。CSI が流れていない場合の切り分け用。
-  const auto *diag = s_sensor.runtime().diagnostics_sample();
-  if (diag != nullptr) {
-    Serial.printf("[csi] gen_pps=%.0f rx_pps=%.0f accepted_pps=%.0f admitted_pps=%.0f occ=%.2f\n",
-                  diag->generator_pps,
-                  diag->traffic_rx_pps,
-                  diag->csi_accepted_pps,
-                  diag->csi_admitted_pps,
-                  diag->csi_occupancy_ratio);
+  char idle_text[12] = "none";
+  if (ready() && idle != ULONG_MAX) {
+    snprintf(idle_text, sizeof(idle_text), "%lu", idle);
   }
+  char sensing[80] = "motion=n/a movement=n/a threshold=n/a";
+  if (ready()) {
+    snprintf(sensing, sizeof(sensing), "motion=%d movement=%.3f threshold=%.3f",
+             motion(), movement(), s_sensor.threshold());
+  }
+  Serial.printf("[status] wifi=%s ready=%d %s idle_ms=%s count=%lu up_ms=%lu max_loop_ms=%lu\n",
+                wifi_connected_ ? "on" : "off", ready(), sensing, idle_text,
+                motion_count_, now, max_loop_ms_);
+  max_loop_ms_ = 0;
+
+  const auto *diag = s_sensor.runtime().diagnostics_sample();
+  if (!wifi_connected_ || !diag) {
+    Serial.println("[csi] unavailable");
+    return;
+  }
+  const auto csi = s_sensor.runtime().diagnostics().csi;
+  char rssi[8] = "n/a", channel[8] = "n/a", occupancy[12] = "n/a";
+  if (diag->wifi_rssi_dbm != INT8_MIN) {
+    snprintf(rssi, sizeof(rssi), "%d", diag->wifi_rssi_dbm);
+  }
+  if (diag->wifi_channel != 0) {
+    snprintf(channel, sizeof(channel), "%u", static_cast<unsigned>(diag->wifi_channel));
+  }
+  if (csi.window_slots != 0) {
+    snprintf(occupancy, sizeof(occupancy), "%.2f", diag->csi_occupancy_ratio);
+  }
+  Serial.printf("[csi] gen_pps=%.0f callback_pps=%.0f accepted_pps=%.0f admitted_pps=%.0f "
+                "occ=%s drop_pps=%.0f drops_total=%llu rssi_dbm=%s channel=%s\n",
+                diag->generator_pps, diag->csi_callback_pps, diag->csi_accepted_pps,
+                diag->csi_admitted_pps, occupancy, diag->csi_pending_frame_drop_pps,
+                static_cast<unsigned long long>(csi.pending_frame_drops_total), rssi, channel);
 }
 
 void MotionSensor::tryReconnect(unsigned long now) {

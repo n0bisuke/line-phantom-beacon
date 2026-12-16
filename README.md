@@ -173,6 +173,7 @@ AP のうち最も RSSI の強いものに切り替わる:
 | 下段 | 背景色 | 状態 |
 |---|---|---|
 | `CALIB` | 黒(黄文字) | キャリブレーション中。**動かさず待つ**(実測約30秒) |
+| `CSI?` | 黒(黄文字) | CSI のサンプル待ち。続く場合はシリアルログの `[csi]` を確認 |
 | 大きい数字 `3s` | 黒 | **正常監視中**。最後の動き検知からの経過秒数 |
 | `MOVE` | 緑 | 動きを検知した(緑の間は ESPectre が motion 状態。動きが止んでも**数秒残る**。緑が終わってから 0 再カウントし、その 10 秒時に疑似leave push) |
 | `NO-WIFI` | 暗赤 | Wi-Fi 未接続(CSI が取れず検知できない。AP 側を確認) |
@@ -182,14 +183,14 @@ AP のうち最も RSSI の強いものに切り替わる:
 
 - 上段に状態の文字(`LEAVE` / `SLEEP`)を追加表示する(通常時は `mv:` スコア)
 - この秒数がそのまま疑似イベント判定の入力になる(10秒=疑似leave / 20秒=継続通知 / 30秒=寝落ち)
-- 上段: `W:on R1 mv: 1234` = Wi-Fi接続 / キャリブレーション完了フラグ / 検知強度スコア
+- 上段の `W1 R1 mv:0.034` は Wi-Fi 接続中、検知可能、動きのスコア 0.034 を示す。検知できない間は `R0 mv:--`
 
 ### LED 表示仕様(LCD 無しボード・RGB: Echo / 単色: C3=GPIO3, C6=GPIO15・アクティブLOW)
 
 | 表示 | 状態 |
 |---|---|
 | RGB: 白(dim) / 単色: 常時点灯 | 起動中・正常監視中 |
-| RGB: 青 / 単色: 1秒周期点滅 | **キャリブレーション中**(動かさない) |
+| RGB: 青 / 単色: 1秒周期点滅 | **キャリブレーション中または CSI 待ち**(動かさない) |
 | RGB: ピロリン音/緑 / 単色: 150ms点滅 | キャリブ完了後の動き検知中(Echoのみ音あり) |
 | RGB: シアン/紫 / 単色: 消灯 | 疑似 leave(10秒〜)/ 寝落下(30秒〜)。静かな時間は LED も静かに |
 | RGB: オレンジ / 単色: 150ms点滅 | Wi-Fi 未接続 |
@@ -197,14 +198,17 @@ AP のうち最も RSSI の強いものに切り替わる:
 ### シリアルログの見方
 
 ```
-[status] wifi=on ready=1 motion=1 movement=0.0 idle_ms=1283 count=1 up_ms=27491
-[csi]    gen_pps=100 rx_pps=0 accepted_pps=91 admitted_pps=91 occ=0.91
-[event]  motion (26208)
-[line]   pushed motion    ← LINE push(テレメトリ有効時は [telemetry] も出る)
+[event] motion (26208)
+[line] pushed motion
+[status] wifi=on ready=1 motion=0 movement=0.034 threshold=1.000 idle_ms=1200 count=1 up_ms=27491 max_loop_ms=6
+[csi] gen_pps=100 callback_pps=101 accepted_pps=100 admitted_pps=100 occ=1.00 drop_pps=0 drops_total=0 rssi_dbm=-55 channel=6
 ```
 
-- `ready=1` になったら検知結果が信頼できる。`idle_ms` が疑似イベントの元データ
-- `admitted_pps` が 0 に近づくと CSI が流れていない(Wi-Fi切断や AP 側の問題)。`occ` は検知ウィンドウの埋まり率
+- `ready=1` のとき、`movement` は現在のスコア、`threshold` は判定しきい値。検知できない間は `n/a`。表示例の数値は目標値ではない。
+- `gen_pps` は送信数、`callback_pps` は CSI の受信数、`accepted_pps` は受理数、`admitted_pps` は検知に使った数(いずれも毎秒)。`occ` は検知窓の充足率。
+- `drop_pps` は処理待ちキューからあふれた CSI の毎秒の件数。`drops_total` は累計。増え続ける場合は、直近のログ区間でのループ間隔の最大値 `max_loop_ms` と照らし合わせる。
+- `rssi_dbm` は受信電波強度、`channel` は接続先のチャンネル。切断中は `[csi] unavailable` と表示する。
+- 切り分けには ESPectre の公式例 [MotionDetection](https://github.com/francescopace/espectre-arduino/tree/3.2.3/examples/MotionDetection) と [Diagnostics](https://github.com/francescopace/espectre-arduino/tree/3.2.3/examples/Diagnostics) も使える。
 
 ## BEACON(LINE Simple Beacon)の HWID 設定方法(Phase 2 用の下準備)
 

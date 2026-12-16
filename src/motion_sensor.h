@@ -15,7 +15,8 @@ class MotionSensor {
   unsigned long motionCount() const { return motion_count_; };
   bool ready() const { return ready_; };          // 検知結果が信頼できるか(キャリブレーション完了)
   bool motion() const { return in_motion_; };     // 現在モーション検知中か
-  float movement() const { return movement_; };   // 最新の移動量スコア
+  float movement() const;
+  bool calibrating() const;
   // 最後に動きを検知してからの経過時間(ms)。検知実績がなければ ULONG_MAX。
   unsigned long msSinceLastMotion() const;
 
@@ -34,7 +35,8 @@ class MotionSensor {
   bool wifi_connected_ = false;
   bool ready_ = false;
   bool in_motion_ = false;
-  float movement_ = 0.0f;
+  unsigned long last_loop_ms_ = 0;
+  unsigned long max_loop_ms_ = 0;
   unsigned long last_motion_ms_ = 0;
   bool has_motion_ = false;
   unsigned long motion_count_ = 0;       // 動作検知 edge の回数(記録用)

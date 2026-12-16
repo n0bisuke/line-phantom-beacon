@@ -134,12 +134,13 @@ Codespaces でビルドした成果物を使う場合(転送あり)は上の Ste
 
 ```
 [wifi] 2 APs registered, scanning...
-[wifi] connected channel=8 rssi=-80            ← GOOD(2.4GHz に繋がる)
+[wifi] connected channel=6 rssi=-55            ← GOOD(2.4GHz に繋がる)
 [espectre] traffic=wifi_raw (Null Data + ACK)
 [status] wifi=on ready=0 ...                   ← キャリブレーション中(約30秒、動かさない)
-[csi] gen_pps=100 rx_pps=0 accepted_pps=99 admitted_pps=99 occ=0.99   ← GOOD
-[espectre] ready (キャリブレーション完了)
-[event] motion / [line] pushed motion          ← 手を振ると push が届く
+[csi] gen_pps=100 callback_pps=101 accepted_pps=100 admitted_pps=100 occ=1.00 drop_pps=0 drops_total=0 rssi_dbm=-55 channel=6
+[status] wifi=on ready=1 ...                   ← 動きを検知できる状態
+[event] motion ...                            ← 手を振ると検知
+[line] pushed motion
 ```
 
 以降は handson-atoms3.md の「実機確認」と同じ(10/20/30秒の3段階 push)。

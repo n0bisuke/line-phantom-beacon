@@ -68,11 +68,11 @@
 
 ## XIAO ESP32-C6
 
-- **ESPectre 3.2.0 は ESP32-C6 での WIFI_RAW をライブラリ側で拒否**
+- **ESPectre 3.2.3 でも ESP32-C6 は WIFI_RAW 非対応**
   (`runtime_traffic_generator_mode_supported` を参照)。`s_sensor.begin()` が
   `[espectre] fault: invalid traffic generator mode` で失敗し検知が無効になる
 - **対処済み**: `PHANTOM_TRAFFIC_DNS` フラグ(C6 env では既定)。DNS クエリで CSI 駆動し
-  CSI occ≈0.88-0.91 / admitted 88-91pps を確認(初回)
+  初回の実機検証(ESPectre 3.2.0)で CSI occ≈0.88-0.91 / admitted 88-91pps を確認
 - 4MB ボードなので bootloader/パーティションを初回に焼く必要あり(ローカル `pio run -t upload` は
   一発で入った)。bootloader が更新されていない他ボードでは上記 C3 の起動ループと同症状になり得る
 - 写真のオンボード LED は **GPIO15・アクティブ LOW**(LOW で点灯)、単色の

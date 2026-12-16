@@ -5,8 +5,8 @@ XIAO ESP32-C6 は **LCD無し・ESP32-C6・4MBフラッシュ・オンボード�
 この文書だけで完結します。AtomS3 用は [handson-atoms3.md](handson-atoms3.md)、
 ATOM Echo 用は [handson-atom-echo.md](handson-atom-echo.md)、XIAO C3 は [handson-xiao-esp32c3.md](handson-xiao-esp32c3.md)。
 
-> 検証状態: **実機検証済み**(2026-11-18)。Wi-Fi 接続 / CSI(occ≈0.9)/ キャリブレーション完了を確認。
-> **ESP32-C6 では ESPectre 3.2.0 の WIFI_RAW がライブラリ側で利用不可**のため、
+> 2026-11-18 の実機検証(ESPectre 3.2.0)では Wi-Fi 接続 / CSI(occ≈0.9)/ キャリブレーション完了を確認。
+> **ESPectre 3.2.3 でも ESP32-C6 は WIFI_RAW 非対応**のため、
 > 本プロジェクトは C6 向けに **DNS クエリによるトラフィック生成**(`-DPHANTOM_TRAFFIC_DNS`)を
 > 環境変数ではなく env の build_flags で設定済み(ビルドしたら自動で DNS モードになる)。
 
@@ -113,11 +113,12 @@ Codespaces でビルドした成果物を使う場合(転送あり)は上の Ste
 
 ```
 [wifi] 2 APs registered, scanning...
-[wifi] connected channel=8 rssi=-38
+[wifi] connected channel=6 rssi=-55
 [espectre] traffic=dns (DNS クエリ生成。C6 や ICMP 制限環境向け)
-[csi] gen_pps=101 rx_pps=0 accepted_pps=100 admitted_pps=91 occ=0.91   ← DNS でも CSI は流れる
-[espectre] ready (キャリブレーション完了)
-[event] motion → [line] direct push                                     ← 手を振ると push
+[csi] gen_pps=100 callback_pps=101 accepted_pps=100 admitted_pps=100 occ=1.00 drop_pps=0 drops_total=0 rssi_dbm=-55 channel=6
+[status] wifi=on ready=1 ...                   ← 動きを検知できる状態
+[event] motion ...                            ← 手を振ると検知
+[line] pushed motion
 ```
 
 ### LED の点滅パターン(GPIO15・アクティブLOW)
@@ -125,7 +126,7 @@ Codespaces でビルドした成果物を使う場合(転送あり)は上の Ste
 | LED | 状態 |
 |---|---|
 | 常時点灯 | 起動中 / 正常監視中 |
-| 1秒周期点滅 | キャリブレーション中(約30秒。動かさない) |
+| 1秒周期点滅 | 検知待ち(`ready=0`)。起動時は約30秒間動かさない |
 | 150ms周期点滅 | 動き検知中 / Wi-Fi 未接続 |
 | 消灯 | 疑似 leave / 寝落下(静寂) |
 
@@ -140,7 +141,7 @@ Codespaces でビルドした成果物を使う場合(転送あり)は上の Ste
 
 ## ボード差メモ
 
-- 電波: Wi-Fi 6(Zigbee付き)。CSI 取得は DNS トラフィックで安定(occ≈0.9 前半を確認)
+- 電波: Wi-Fi 6(Zigbee付き)。2026-11-18 の検証では DNS トラフィックで occ≈0.9 を確認
 - 初期 bootloader 更新の必要性は C3/Echo と同じ(4MB ボード共通)
 - ESPectre の DNS トラフィックは ICMP 面制限(テザリング)でも動く — WIFI_RAW が使えた環境での C3/Echo との
   差分は「CSI 供給の方法」だけで、動き検知のロジックは全ボード同一

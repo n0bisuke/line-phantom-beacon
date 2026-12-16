@@ -193,8 +193,8 @@ pio device monitor --port /dev/cu.usbserial-XXXXXXXX
 
 1. ビープ3連(起動)→ Wi-Fi 接続: `[wifi] connected channel=... rssi=...`
 2. 3秒ごとのピッ(キャリブレーション中。この間は**動かさない**)
-3. ピロリン → `[espectre] ready (キャリブレーション完了)`
-4. Echo に向かって手を振る → `[motion] edge` → `[event] motion` → LINE 🏃push
+3. シリアルログの `[status]` で `ready=1` を確認
+4. Echo に向かって手を振る → `[event] motion` → LINE 🏃push
 5. 静止 → 10秒で `[event] pseudo_leave` / 20秒 continued / 30秒 sleep_suspected、以降 push なし
 6. 再び動かす → `[event] motion` に復帰
 
@@ -203,13 +203,13 @@ pio device monitor --port /dev/cu.usbserial-XXXXXXXX
 > (**トークンは生きているが上限到達**)。枠は**毎月1日リセット**。急ぎなら開発用チャネルを分ける。
 > 使用状況は LINE Developers コンソール → 対象チャネル → 「Messaging API設定」で確認できる。
 
-CSI の目安(検収基準):
+CSI のログ例:
 
 ```
-[csi] gen_pps=100 rx_pps=0 accepted_pps=93 admitted_pps=93 occ=0.93   ← GOOD
+[csi] gen_pps=100 callback_pps=101 accepted_pps=100 admitted_pps=100 occ=1.00 drop_pps=0 drops_total=0 rssi_dbm=-55 channel=6
 ```
 
-`admitted_pps` が 0 付近なら CSI が流れていない(2.4GHz 以外の AP、Wi-Fi 切断を疑う)。
+`admitted_pps` が 0 付近なら、[応用編](handsons-ouyou.md)の手順で CSI の受信状況と処理の遅れを確認してください。
 
 ## トラブルシュート(Echo 固有)
 

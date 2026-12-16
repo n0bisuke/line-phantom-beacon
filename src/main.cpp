@@ -95,7 +95,8 @@ DisplayStatus collectDisplayStatus(unsigned long now) {
   DisplayStatus s;
   s.wifi = s_motion.wifiConnected();
   s.ready = s_motion.ready();
-  s.motion = s_motion.motion();
+  s.calibrating = s_motion.calibrating();
+  s.motion = s.ready && s_motion.motion();
   s.movement = s_motion.movement();
   const unsigned long idle = s_motion.msSinceLastMotion();
   s.has_motion = (idle != ULONG_MAX);

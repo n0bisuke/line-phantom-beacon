@@ -33,7 +33,7 @@ M5Stack StickS3 は **ESP32-S3FN8(8MB)+ 1.9インチ 320×170 LCD + スピーカ
 cp include/secrets.h.example include/secrets.h
 code include/secrets.h        # (ローカルならお好みのエディタでOK)
 pio run -e m5stack-sticks3    # StickS3 用ファーム(Flash 55.0%)
-pio test -e native            # ロジックのユニットテスト(17/17)
+pio test -e native            # ロジックのユニットテスト(ボード不要)
 ```
 
 ## Step 2: 書き込み(このボードはホスト esptool 直書きを推奨)
@@ -96,17 +96,18 @@ Codespaces でビルドした成果物を使う場合(転送あり)は上の Ste
 1. 書き込み後の自動リセットで起動 → **LCD に `BOOT` → `WIFI` → `RUN`** の大型表示
    (320×170 向けに横が伸びて表示されます)
 2. **約30秒 `CALIB`**(動かさない)
-3. Wi-Fi 接続 → 黒背景の秒数カウント(正常監視中)
+3. 監視開始 → 黒背景の `WAIT`。最初の動きを検知するまで静止時間は数えません
 4. 手を振る → 緑 `MOVE` → LINE 🏃push(ラベル `(sticks3)`)
 5. 静止 → 10秒で暗青 + LEAVE / 30秒で紫 + SLEEP(LCD 表示は AtomS3 と同じ仕組み)
 
-シリアルログの検収基準:
+シリアルログの例:
 
 ```
-[wifi] connected channel=8 rssi=-...
+[wifi] connected channel=6 rssi=-55
 [espectre] traffic=wifi_raw (Null Data + ACK)      ← StickS3 は WIFI_RAW が使えます(C6 と違い DNS 不要)
-[csi] gen_pps=101 rx_pps=0 accepted_pps=100 admitted_pps=90 occ=0.90
-[event] motion / [line] direct push
+[csi] gen_pps=100 callback_pps=101 accepted_pps=100 admitted_pps=100 occ=1.00 drop_pps=0 drops_total=0 rssi_dbm=-55 channel=6
+[event] motion ...
+[line] pushed motion
 ```
 
 ## トラブルシュート(StickS3 固有)

@@ -15,8 +15,8 @@ High-Accuracy 切替)は、**本プロジェクトでは未実装**(ソース上
 ```
 [第1層] 検知器の感度      → threshold / motion_on_hits / motion_off_hits (ESPectre)
         どのくらいの「電波の乱れ」を動きと判定するか
-[第2層] イベントの時間判定 → PSEUDO_LEAVE_MS / PSEUDO_CONTINUED_MS / PSEUDO_SLEEP_MS (secrets.h)
-        検知した動きから「10種20種30種の通知」を作るロジック
+[第2層] イベントの時間判定 → PSEUDO_LEAVE_MS / PSEUDO_CONTINUED_MS / SLEEP_SUSPECTED_MS (secrets.h)
+        検知した動きから「10秒・20秒・30秒の通知」を作るロジック
 ```
 
 用途別の使い分け:
@@ -51,13 +51,17 @@ High-Accuracy 切替)は、**本プロジェクトでは未実装**(ソース上
 
 - `threshold` は**High-Accuracy モードでなければ意味が薄い**: Lightweight は起動キャリブレーションで
   自動調整され、設定値はキャリブ完了前の窓にしか効かない。**固定値で比較実験するなら High-Accuracy**
-  (`PHANTOM_ALGO_HIGH_ACCURACY` — 実装済みのスイッチを後から有効化する形、`docs/espectre-feature-survey.md` 参照)
+  (切替機能は未実装。[機能調査](espectre-feature-survey.md)参照)
 - Lightweight のしきい値を変えたければ、**キャリブレーション時の環境(静かさ・人の有無)**を変えるのが
   正攻法(自動調整されるため)
 
 ---
 
 ## 3. 第2層: secrets.h で今すぐ変えられるもの
+
+起動後、一度も動きを検知していなければ静止通知は届きません。動きが止まると静止時間の計測が始まります。
+途中で `ready=0` になった時間は数えません。復帰時にすでに動きがある場合は表示を更新し、
+新たな動きとしてのカウントや通知は行いません。
 
 ```c
 #define PSEUDO_LEAVE_MS      10000UL  // 「動きがなくなりました」を出すまでの秒数
@@ -97,8 +101,11 @@ High-Accuracy 切替)は、**本プロジェクトでは未実装**(ソース上
 Grafana の telemetry を回すと「不在のはずの時間帯に event/presence が立つ」ことがあります
 (実際に 1 件確認済み)。この時:
 
-1. **感度を変える前に CSI 健康 を確認**: `occ` が 70% 以上か / `admitted_pps` が 100 前後か / RSSI
-   - occ が不安定なら High-Accuracy 化や感度調整では根本解決にならない(Wi-Fi 環境の問題)
+1. **感度を変える前に、イベント前後のシリアルログを確認**します。
+   - `[status]` の `ready=1` のときに、動きのスコア `movement` としきい値 `threshold` を見比べます。
+   - `[csi]` の `gen_pps` は送信数です。`callback_pps` (CSI 受信数) が 0 のままなら、Wi-Fi の接続状態、`rssi_dbm`、`channel`、C6 では DNS の応答も確認します。
+   - `accepted_pps` は受信データの検査を通った数、`admitted_pps` は検知に使われた数です。単位は毎秒で、既定の目標は 100 件です。`occ` は検知用の時間枠が埋まった割合で、目安は 0.70 以上です。
+   - `drop_pps` は CSI の処理待ちキューが満杯で破棄された毎秒のフレーム数です。`drops_total` は累計なので、増え続ける場合は `loop()` やコールバック内で長時間待つ処理がないか確認します。
 2. **物理的に動くものを疑う**: エアコン・扇風機・カーテン・ペット・扉の開閉(反射経路が変わる)
 3. **隣室・廊下の人の動き**: CSI は電波経路全域を拾う(別文書 `docs/espectre-feature-survey.md` も参照)
 4. **温湿度**: 研究上は CSI が環境変化でゆっくり変わることが知られているが、遅い変化は検知アルゴリズムが
@@ -122,5 +129,5 @@ Grafana の telemetry を回すと「不在のはずの時間帯に event/presen
 ### 参照
 
 - 感度調整の素(未実装): `docs/espectre-feature-survey.md`
-- 公式ドキュメント(Lightweight のキャリブレーション/occ 目安/複数台の目安): ESPectre 官方 SDK ドキュメント
+- ESPectre 3.2.3 の Arduino サンプル: [MotionDetection](https://github.com/francescopace/espectre-arduino/tree/3.2.3/examples/MotionDetection) (動きと検知可否の確認)、[Diagnostics](https://github.com/francescopace/espectre-arduino/tree/3.2.3/examples/Diagnostics) (CSI の受信状態と処理の遅れの切り分け)
 - 無人時の CSI 変動の研究: "Environmental Microchanges in WiFi Sensing" (2024)
