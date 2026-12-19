@@ -7,8 +7,7 @@
 
 class LinePushClient {
  public:
-  void begin();  // 使用モードの表示
-  // type: "motion" / "pseudo_leave" / "sleep_suspected" / "motion_resumed"。now は millis()。
-  // 同一 type は一定間隔内の再送を抑制する(LINE の無料メッセージ枠保護・重複抑制)。
-  bool push(const char *type, unsigned long now);
+  bool begin();  // True when LINE delivery is enabled.
+  // The notification worker normalizes the event and enforces the send interval.
+  bool push(const char *type);
 };

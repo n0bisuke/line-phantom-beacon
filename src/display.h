@@ -8,6 +8,7 @@
 struct DisplayStatus {
   bool wifi = false;
   bool ready = false;
+  bool calibrating = false;
   bool motion = false;
   float movement = 0.0f;
   int state = 0;                   // 0=監視中, 1=疑似leave(10s〜), 2=寝落ち(30s〜)

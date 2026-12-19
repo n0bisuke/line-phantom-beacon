@@ -297,18 +297,19 @@ void StatusDisplay::update(const DisplayStatus &s) {
   if (!initialized_) {
     return;
   }
-  char line[17];
+  char line[32];
 
   // 上段: Wi-Fi / ready / movement スコア(Font2 = 16px高で Font0 の2倍の大きさ)
   M5.Display.fillRect(0, 0, M5.Display.width(), 16, TFT_BLACK);
   M5.Display.setFont(&fonts::Font2);
   M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
   const char *extra = s.state == 2 ? "SLEEP" : s.state == 1 ? "LEAVE" : nullptr;
-  if (extra != nullptr) {
-    snprintf(line, sizeof(line), "W:%-2s R%d %s", s.wifi ? "on" : "--", s.ready ? 1 : 0, extra);
+  if (!s.ready) {
+    snprintf(line, sizeof(line), "W%d R0 mv:--", s.wifi);
+  } else if (extra != nullptr) {
+    snprintf(line, sizeof(line), "W%d R1 %s", s.wifi, extra);
   } else {
-    snprintf(line, sizeof(line), "W:%-2s R%d mv:%d", s.wifi ? "on" : "--", s.ready ? 1 : 0,
-             (int)s.movement);
+    snprintf(line, sizeof(line), "W%d R1 mv:%.3f", s.wifi, s.movement);
   }
   M5.Display.drawString(line, 2, 0);
   M5.Display.setFont(&fonts::Font0);  // 下段(大きな状態表示)は Font0 x size で描くため戻す
@@ -327,11 +328,11 @@ void StatusDisplay::update(const DisplayStatus &s) {
     M5.Display.setTextSize(2);  // "NO-WIFI" は7文字なので size2(112px)で収める
     M5.Display.drawCenterString("NO-WIFI", M5.Display.width() / 2, 24);
   } else if (!s.ready) {
-    // キャリブレーション中(起動後しばらく。動いちゃいけない)
+    // A missing CSI window can also make the detector unavailable.
     M5.Display.fillRect(0, 16, M5.Display.width(), 48, TFT_BLACK);
     M5.Display.setTextColor(TFT_YELLOW, TFT_BLACK);
     M5.Display.setTextSize(3);
-    M5.Display.drawCenterString("CALIB", M5.Display.width() / 2, 16);
+    M5.Display.drawCenterString(s.calibrating ? "CALIB" : "CSI?", M5.Display.width() / 2, 16);
   } else if (s.state == 2) {
     // 寝落ち(30s〜): カウントは続けるが背景を紫に変える
     M5.Display.fillRect(0, 16, M5.Display.width(), 48, M5.Display.color565(0x3A, 0x10, 0x8C));

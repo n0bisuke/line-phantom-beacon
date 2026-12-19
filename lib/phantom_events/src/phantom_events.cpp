@@ -3,10 +3,8 @@
 namespace phantom {
 
 void EventState::reset(uint32_t now) {
-  // sensing 再開(ready 復帰)時の初期化: 「検知実績あり・直前に動いた」という仮定で
-  // 静観開始とする。ノイズで ready が落ち復帰しても、その直後の擬似 leave は
-  // 10秒の静観後にしか出ず、MotionResumed も出さないため push が回転しない。
-  // leave / sleep emitted フラグも解消するため、新しい静観期間で 1 回だけ通知される。
+  ready_ = true;
+  last_ready_ms_ = now;
   phase_ = Phase::Quiet;
   last_motion_ms_ = now;
   has_motion_ = true;
@@ -21,7 +19,27 @@ EventState::EventState(uint32_t leave_ms, uint32_t continued_ms, uint32_t sleep_
   // 検知実績がないので「退室」の通知は意味がない。rising edge でのみ解除する。
 }
 
+Event EventState::updateSensing(bool ready, bool motion, uint32_t now) {
+  if (!ready) {
+    ready_ = false;
+    return Event::None;
+  }
+  if (!ready_) {
+    // Sync to the first reliable sample without inventing a rising edge.
+    if (motion) {
+      reset(now);
+      phase_ = Phase::Motion;
+      return Event::None;
+    }
+    // Exclude the gap from idle time and preserve any stages already sent.
+    last_motion_ms_ += now - last_ready_ms_;
+  }
+  return update(motion, now);
+}
+
 Event EventState::update(bool motion, uint32_t now) {
+  ready_ = true;
+  last_ready_ms_ = now;
   if (motion) {
     return onRisingEdge(now);
   }
@@ -40,7 +58,9 @@ Event EventState::onRisingEdge(uint32_t now) {
   // 静止状態 (Leave / Sleep / 初回) からの再検知
   phase_ = Phase::Motion;
   const Event e = (leave_emitted_ || sleep_emitted_) ? Event::MotionResumed : Event::Motion;
+  ++motion_count_;
   leave_emitted_ = false;
+  continued_emitted_ = false;
   sleep_emitted_ = false;
   return e;
 }
@@ -49,10 +69,9 @@ Event EventState::onQuietTick(uint32_t now) {
   const uint32_t quiet = msSinceLastMotion(now);
   if (!has_motion_) {
     // 検知実績ゼロの長時間静止は通知対象にしない(起動直後の空室通知を防ぐ)
-    phase_ = Phase::Leave;
     return Event::None;
   }
-  if (phase_ == Phase::Motion && quiet > 0) {
+  if (phase_ == Phase::Motion) {
     phase_ = Phase::Quiet;  // falling edge
   }
 
@@ -64,6 +83,7 @@ Event EventState::onQuietTick(uint32_t now) {
   }
   // 寝落ち(Sleep)が既に発火していたら下位段階は出さない(順番を飛び越えた発火防止)
   if (!sleep_emitted_ && quiet >= continued_ms_ && !continued_emitted_) {
+    leave_emitted_ = true;  // Skip the earlier stage if a tick crossed both thresholds.
     continued_emitted_ = true;
     phase_ = Phase::Leave;  // 「まだ静か」段階。表示は疑似leaveと同じ
     return Event::PseudoLeaveContinued;
@@ -77,7 +97,7 @@ Event EventState::onQuietTick(uint32_t now) {
 }
 
 uint32_t EventState::msSinceLastMotion(uint32_t now) const {
-  if (!has_motion_) {
+  if (!ready_ || !has_motion_) {
     return UINT32_MAX;
   }
   return now - last_motion_ms_;  // 符号なし差分で millis() のwrapにも耐える

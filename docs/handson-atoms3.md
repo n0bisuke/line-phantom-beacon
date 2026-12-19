@@ -83,14 +83,14 @@ push テキストや端末名は `DEVICE_ID`、10/20/30秒のしきい値は `PS
 
 ## Step 3: ビルドとテスト
 
-**このSTEPでやること: ファームウェアをビルドし、ボードなしのPCでロジックの自動テスト(17件)を回します。** ここが全部緑ならあとは書き込むだけです。
+**このSTEPでやること: ファームウェアをビルドし、ボードなしのPCでロジックの自動テストを回します。** ここが全部緑ならあとは書き込むだけです。
 
 ```bash
 pio run              # 既定 = m5stack-atoms3
 pio test -e native   # 状態遷移・BEACONフレームのユニットテスト(ボード不要)
 ```
 
-期待: `SUCCESS` / テスト 17/17。Flash 約 55%。
+ビルドが `SUCCESS` になり、すべてのテストが通ることを確認します。
 
 ## Step 4: 書き込みとモニタ
 
@@ -194,7 +194,7 @@ uv run --with pyserial python -m serial.tools.miniterm /dev/cu.usbmodemXXX 11520
 
 1. 起動 → LCD に `BOOT` → `WIFI` → `RUN` の段階番号
 2. 黄色 **`CALIB`** が約30秒(**途中で動かさない**。「何もない部屋」の基準を作る)
-3. 正常監視: 黒背景の秒数カウント。上段 `W:on R1 mv:...`
+3. 監視開始 → 黒背景の `WAIT`。最初の動きを検知するまで静止時間は数えません
 4. 手を振る → 緑 **`MOVE`** → LINE 🏃 push(緑は動きが止んでも数秒残る。デバウンス仕様)
 5. 完全に静止 → 緑が消えた瞬間に 0 再カウント:
    - **10秒** → 🚪 push + LCD 暗青 + `LEAVE`
@@ -202,15 +202,14 @@ uv run --with pyserial python -m serial.tools.miniterm /dev/cu.usbmodemXXX 11520
    - **30秒** → 😴 push + LCD 紫 + `SLEEP`(以降 push なし。カウントは続く)
 6. 再び動く → 緑 `MOVE` に復帰
 
-検収ログ(CSI が流れているか):
+動きを検知してから静止したときのログ例:
 
 ```
-[status] wifi=on  ready=1 motion=0 movement=0 idle_ms=1200 count=1 ...
-[csi]    gen_pps=100 rx_pps=0 accepted_pps=100 admitted_pps=100 occ=1.00   ← GOOD
-[line]   pushed pseudo_leave
+[status] wifi=on ready=1 motion=0 movement=0.034 threshold=1.000 idle_ms=1200 count=1 up_ms=27491 max_loop_ms=6
+[csi] gen_pps=100 callback_pps=101 accepted_pps=100 admitted_pps=100 occ=1.00 drop_pps=0 drops_total=0 rssi_dbm=-55 channel=6
 ```
 
-`admitted_pps` が 0 付近なら CSI が流れていない(5GHz、WPA3 独占 AP など)。
+この例では、動きが止まってから 1.2 秒が経過しています。上段の `mv` はログの `movement` と同じスコアです。
 
 ## お題: しきい値を変える(10/20/30秒)
 
@@ -237,7 +236,7 @@ uv run --with pyserial python -m serial.tools.miniterm /dev/cu.usbmodemXXX 11520
 
 | 症状 | 対処 |
 |---|---|
-| `CALIB` から変わらない / `ready=0` のまま | CSI 未到達。`occ`/`admitted_pps` を見る(2.4GHz/802.11n 必須) |
+| `CALIB` が長引く / `CSI?` が出る | `ready=0` の間は判定を保留。`callback_pps`、`admitted_pps`、`drop_pps` を[応用編](handsons-ouyou.md)の手順で確認 |
 | LCD に `NO-WIFI` | Wi-Fi 未接続。SSID/5GHz を疑う |
 | push が来ない | シリアルの `[line]` を確認: 429=月200通上限 / 401=トークン失効 |
 | 起動画面が暗いまま | モニタ開けでダウンロードモードに落ちた罠。USB再接続 or 再書き込み |

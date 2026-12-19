@@ -40,11 +40,15 @@ class EventState {
   // - falling 後は threshold と現在時刻で PseudoLeave / SleepSuspected を返す
   Event update(bool motion, uint32_t now);
 
-  // sensing 再開(ready 復帰)時に呼ぶ。検知状態を「静観開始」に初期化し、
-  // ノイズ由来の MotionResumed / 連発 PseudoLeave を出さないようにする。
+  // Pass every sample, including gaps. Only transitions between ready samples count.
+  Event updateSensing(bool ready, bool motion, uint32_t now);
+
+  // Explicitly start a new quiet period after a known motion.
   void reset(uint32_t now);
 
-  Phase phase() const { return phase_; };
+  Phase phase() const { return ready_ ? phase_ : Phase::Quiet; }
+  uint32_t motionCount() const { return motion_count_; }
+  // UINT32_MAX while unavailable or before observing motion.
   uint32_t msSinceLastMotion(uint32_t now) const;
 
  private:
@@ -55,7 +59,10 @@ class EventState {
   const uint32_t continued_ms_;
   const uint32_t sleep_ms_;
 
-  Phase phase_ = Phase::Leave;  // 初回は「検知前静止状態」扱い(動いたら Motion に遷移)
+  Phase phase_ = Phase::Quiet;
+  bool ready_ = false;
+  uint32_t last_ready_ms_ = 0;
+  uint32_t motion_count_ = 0;
   uint32_t last_motion_ms_ = 0;
   bool has_motion_ = false;     // 一度でも動きを検知したか
   bool leave_emitted_ = false;

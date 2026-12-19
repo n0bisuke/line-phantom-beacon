@@ -8,7 +8,6 @@
 
 #include "config.h"
 #include "telemetry_root_ca.h"
-#include "device_label.h"
 #include "secrets.h"
 
 // テレメトリはオプション機能: secrets.h に定義がなけれべ個別に空文字(トークンが空なら無効)
@@ -31,7 +30,7 @@ bool lokiConfigured() {
 }
 
 bool lokiFullyConfigured() {
-  return strlen(TELEMETRY_URL) > 0 && strlen(TELEMETRY_LOKI_USER) > 0;
+  return lokiConfigured() && strlen(TELEMETRY_URL) > 0 && strlen(TELEMETRY_LOKI_USER) > 0;
 }
 
 // Loki push の共通送信。成功は 204 (No Content)。Wi-Fi 未接続時は静かに諦める。
@@ -49,11 +48,7 @@ bool postLokiBody(const String &body) {
     return false;
   }
   http.addHeader("Content-Type", "application/json");
-  if (strlen(TELEMETRY_LOKI_USER) > 0) {
-    http.setAuthorization(TELEMETRY_LOKI_USER, TELEMETRY_TOKEN);
-  } else {
-    http.addHeader("Authorization", String("Bearer ") + TELEMETRY_TOKEN);
-  }
+  http.setAuthorization(TELEMETRY_LOKI_USER, TELEMETRY_TOKEN);
   const int code = http.POST(body);
   http.end();
 
@@ -98,47 +93,23 @@ String buildStreamsPayload(const char *device_label, int64_t ns,
 
 }  // namespace
 
-void TelemetryClient::begin() {
+bool TelemetryClient::begin() {
   if (!lokiConfigured()) {
     Serial.println("[telemetry] disabled (TELEMETRY_TOKEN 未設定)");
-    return;
+    return false;
   }
   if (!lokiFullyConfigured()) {
     Serial.println("[telemetry] TELEMETRY_TOKEN あり。あと URL と USER も secrets.h に設定すると有効");
     Serial.println("         TELEMETRY_URL=https://logs-prod-XXX.grafana.net/loki/api/v1/push");
-    Serial.println("         TELEMETRY_USER=<Loki のインスタンス ID(数字)>");
-    return;
+    Serial.println("         TELEMETRY_LOKI_USER=<Loki のインスタンス ID(数字)>");
+    return false;
   }
+  configTime(9 * 3600, 0, "ntp.nict.jp", "time.google.com");
   Serial.println("[telemetry] Loki push enabled (Grafana Cloud)");
+  return true;
 }
 
-// SNTP 同期(初回のみ)。Loki はタイムスタンプが必須のため、Wi-Fi 接続後に一度だけ同期する。
-bool TelemetryClient::syncTimeOnce() {
-  if (sntp_synced_) {
-    return true;
-  }
-  if (!sntp_started_ && WiFi.status() == WL_CONNECTED) {
-    configTime(9 * 3600, 0, "ntp.nict.jp", "time.google.com");  // JST(+9)、国産NTPを第一候補に
-    sntp_started_ = true;
-    Serial.println("[telemetry] SNTP sync started");
-  }
-  if (sntp_started_ && time(nullptr) > 1600000000UL) {  // 概ね 2020 年以降なら同期済み扱い
-    sntp_synced_ = true;
-    Serial.println("[telemetry] time synced");
-  }
-  return sntp_synced_;
-}
-
-bool TelemetryClient::pushEvent(const char *type, const char *device_label, unsigned long now) {
-  if (!lokiFullyConfigured()) {
-    return false;
-  }
-  if (!syncTimeOnce()) {
-    Serial.println("[telemetry] skipped (時刻未同期)");
-    return false;
-  }
-  const int64_t ns = (int64_t)time(nullptr) * 1000000000LL;
-
+bool TelemetryClient::pushEvent(const char *type, const char *device_label, int64_t ns) {
   // イベント行と、在室フラグ(presence)の遷移を 1 リクエストで送る。
   // motion / motion_resumed → presence=1、leave/continued/sleep → presence=0。
   String value = "event=";
@@ -162,31 +133,14 @@ bool TelemetryClient::pushEvent(const char *type, const char *device_label, unsi
   return postLokiBody(body);
 }
 
-void TelemetryClient::heartbeat(unsigned long now, const char *device_label, bool wifi,
-                                bool ready) {
-  if (!lokiFullyConfigured()) {
-    return;
-  }
-  if (s_last_heartbeat_ms_ != 0 && now - s_last_heartbeat_ms_ < kTelemetryHeartbeatIntervalMs) {
-    return;
-  }
-  if (!syncTimeOnce()) {
-    return;
-  }
-  s_last_heartbeat_ms_ = now;
-  String value = "status wifi=";
-  value += wifi ? "on" : "off";
-  value += " ready=";
+void TelemetryClient::heartbeat(unsigned long now, const char *device_label, bool ready,
+                                int64_t ns) {
+  String value = "status wifi=on ready=";
   value += ready ? "1" : "0";
   value += " uptime_h=";
-  value += String(now / 3600000UL, 1);
+  value += String(now / 3600000.0, 1);
   value += " (";
   value += device_label;
   value += ")";
-  if (!syncTimeOnce()) {
-    return;
-  }
-  const int64_t ns = (int64_t)time(nullptr) * 1000000000LL;
-  const String body = buildStreamsPayload(device_label, ns, "status", value);
-  postLokiBody(body);
+  postLokiBody(buildStreamsPayload(device_label, ns, "status", value));
 }

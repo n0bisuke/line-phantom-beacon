@@ -17,8 +17,10 @@ static const unsigned long kDisplayUpdateIntervalMs = 250UL;  // LCD 更新間�
 static const constexpr uint32_t kSerialBaud = 115200U;
 
 // ---- LINE Messaging API への直接 push (Phase 5・サーバーレス) ----
-// イベント発生は遷移時のみなので同期 POST を許容する。TLS ハンドシェイクを含むため余裕を持つ。
+// One worker serializes TLS connections. ESP-IDF specifies task stack size in bytes.
+static constexpr uint32_t kNotificationQueueLength = 8;
+static constexpr uint32_t kNotificationStackBytes = 8192;
 static const unsigned long kLineTimeoutMs = 8000UL;          // 接続+応答タイムアウト
 static const unsigned long kLineMotionIntervalMs = 10000UL;  // 同一動き系イベントの再送抑制
-static const unsigned long kTelemetryHeartbeatIntervalMs = 300000UL,  // テレメトリ状態送信の間隔(5分)
-kLineQuietIntervalMs = 30000UL;   // 静止系イベントの再送抑制(メッセージ枠保護)
+static const unsigned long kTelemetryHeartbeatIntervalMs = 300000UL;  // テレメトリ状態送信の間隔(5分)
+static const unsigned long kLineQuietIntervalMs = 30000UL;   // 静止系イベントの再送抑制(メッセージ枠保護)
